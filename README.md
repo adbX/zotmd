@@ -7,7 +7,7 @@ Sync one personal Zotero library and its PDF annotations to Obsidian-ready Markd
 - User-written Notes preserved across rerenders
 - Read-only Zotero Web API access
 - Mutation-free dry runs
-- Separate Python API for tagged papers and already-local PDFs
+- Separate Python API for every bibliographic item and its already-local PDFs
 
 ## Limits
 
@@ -18,7 +18,7 @@ Sync one personal Zotero library and its PDF annotations to Obsidian-ready Markd
 
 ## Install
 
-Requirements: Python 3.13 or newer, [uv](https://docs.astral.sh/uv/), [Better BibTeX](https://retorque.re/zotero-better-bibtex/), and a read-only [Zotero API key](https://www.zotero.org/settings/keys/new).
+Note synchronization requires Python 3.13 or newer, [uv](https://docs.astral.sh/uv/), [Better BibTeX](https://retorque.re/zotero-better-bibtex/), and a read-only [Zotero API key](https://www.zotero.org/settings/keys/new).
 
 ```bash
 uv tool install zotmd
@@ -32,6 +32,12 @@ Later updates:
 ```bash
 zotmd sync
 ```
+
+## Discover papers with Python
+
+Call `zotmd.iter_papers()` with no arguments to read every non-trashed, top-level bibliographic item in the personal library. No tags are required.
+
+Discovery uses Zotero Desktop's read-only local API, not the synchronization credentials. A linked, missing, or ambiguous PDF produces a diagnostic; discovery never downloads attachments or changes Zotero.
 
 ## Documentation
 

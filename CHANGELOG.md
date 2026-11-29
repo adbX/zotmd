@@ -2,6 +2,17 @@
 
 This changelog records user-visible changes to ZotMD.
 
+## 0.6.0 - 2026-11-29
+
+### Added
+
+- Added the blocking `no-pdf-attachment` diagnostic for bibliographic items without a PDF candidate.
+
+### Changed
+
+- `iter_papers()` now takes no arguments and returns every non-trashed top-level bibliographic item in the personal library. Standalone notes and attachments are excluded.
+- Paper discovery now retrieves all top-level items and all attachments through two paginated local API queries before associating attachments with their parents. Stable version and server-identity checks still cover the complete snapshot.
+
 ## 0.5.1 - 2026-09-16
 
 ### Changed

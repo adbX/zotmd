@@ -1,6 +1,6 @@
 # AGENTS.md
 
-ZotMD 0.5.1 synchronizes one personal Zotero library to generated Markdown notes and exposes a separate immutable local paper-source API. Group libraries, linked-file copying, and bidirectional synchronization are out of scope.
+ZotMD 0.6.0 synchronizes one personal Zotero library to generated Markdown notes and exposes a separate immutable all-library paper-source API. Group libraries, linked-file copying, and bidirectional synchronization are out of scope.
 
 ## Development
 
@@ -22,6 +22,8 @@ The package supports Python 3.13 and 3.14. User documentation lives in `docs/` a
 
 ## Release Contracts
 
+Fix the current release directly. Change an API when that improves it; update its callers, tests, and examples together. Do not add compatibility shims, backports, or version-migration guides.
+
 - Configuration uses a closed TOML schema. `ZOTMD_API_KEY` overrides the stored key, and credential fields must never appear in object representations or logs.
 - `ZoteroClient` always constructs Pyzotero for a personal `user` library and the synchronization path calls only read APIs.
 - ZotMD 0.4 requires fresh schema-version-4 state. It does not migrate 0.3 state or accept the old `zotero.library_type` key.
@@ -33,6 +35,7 @@ The package supports Python 3.13 and 3.14. User documentation lives in `docs/` a
 - User text is preserved only between `<!-- zotmd:notes:start -->` and `<!-- zotmd:notes:end -->`. Old percent-style or generic begin/end markers are not recognized.
 - A managed item that loses its citation key remains active and unchanged. It follows removal behavior only after Zotero reports the item deleted.
 - `iter_papers()` uses only Zotero 10's loopback local API. It loads no ZotMD configuration or state, requests no credential or write authorization, and returns no partial snapshot.
+- Paper discovery returns every non-trashed bibliographic top-level item. Standalone notes and attachments are excluded, while tags and collection keys remain metadata rather than selection controls.
 - Paper discovery handles only already-local stored PDFs. The ZotMD process does not contact WebDAV, download files, follow symlinks, retain or expose note or annotation content, or read PDF bytes before `fingerprint()`. Zotero Desktop may perform its own attachment hash while serializing local API metadata.
 - Local item versions are scoped by `Zotero-Server-ID`; stable snapshots require matching raw start and end version and server headers.
 

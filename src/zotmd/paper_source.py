@@ -59,6 +59,9 @@ class _PaginationChanged(ValueError):
     pass
 
 
+_ANY_PARENT = object()
+
+
 class _LocalPaperClient:
     """Narrow, read-only adapter over a local-mode Pyzotero client."""
 
@@ -186,11 +189,8 @@ class _LocalPaperClient:
                 raise ValueError("Local API pagination was not contiguous")
             page = self._zot.follow()
 
-    def tagged_top_items(
-        self, tag: str, expected_server_id: str
-    ) -> tuple[dict[str, Any], ...]:
+    def top_items(self, expected_server_id: str) -> tuple[dict[str, Any], ...]:
         first_page = self._zot.top(
-            tag=tag,
             limit=_PAGE_SIZE,
             includeTrashed=0,
         )
@@ -199,17 +199,13 @@ class _LocalPaperClient:
             expected_server_id,
             expected_path="/api/users/0/items/top",
             expected_params={
-                "tag": tag,
                 "limit": str(_PAGE_SIZE),
                 "includeTrashed": "0",
             },
         )
 
-    def children(
-        self, item_key: str, expected_server_id: str
-    ) -> tuple[dict[str, Any], ...]:
-        first_page = self._zot.children(
-            item_key,
+    def attachment_items(self, expected_server_id: str) -> tuple[dict[str, Any], ...]:
+        first_page = self._zot.items(
             limit=_PAGE_SIZE,
             includeTrashed=0,
             itemType="attachment",
@@ -217,7 +213,7 @@ class _LocalPaperClient:
         return self._materialize_pages(
             first_page,
             expected_server_id,
-            expected_path=f"/api/users/0/items/{item_key}/children",
+            expected_path="/api/users/0/items",
             expected_params={
                 "limit": str(_PAGE_SIZE),
                 "includeTrashed": "0",
@@ -241,17 +237,6 @@ class _LocalPaperClient:
             self._zot.client.close()
 
 
-def _validate_tag(tag: str) -> None:
-    if not isinstance(tag, str):
-        raise TypeError("tag must be a string")
-    if not tag.strip():
-        raise ValueError("tag must be nonblank")
-    if tag.startswith("-"):
-        raise ValueError("tag cannot use Zotero's negation syntax")
-    if any(unicodedata.category(character) == "Cc" for character in tag):
-        raise ValueError("tag cannot contain control characters")
-
-
 def _library_identity(item: dict[str, Any]) -> tuple[str, int]:
     library = item.get("library")
     if not isinstance(library, dict) or library.get("type") != "user":
@@ -269,7 +254,7 @@ def _library_identity(item: dict[str, Any]) -> tuple[str, int]:
 def _validate_item(
     item: object,
     *,
-    expected_parent: str | None,
+    expected_parent: str | None | object,
     expected_library: tuple[str, int] | None,
     seen_keys: set[str],
 ) -> tuple[dict[str, Any], tuple[str, int], str, int]:
@@ -300,7 +285,13 @@ def _validate_item(
         raise ValueError(f"Local API item {key} has no valid item type")
 
     parent_key = data.get("parentItem")
-    if expected_parent is None:
+    if expected_parent is _ANY_PARENT:
+        if parent_key not in (None, "") and (
+            not isinstance(parent_key, str)
+            or _ITEM_KEY_PATTERN.fullmatch(parent_key) is None
+        ):
+            raise ValueError(f"Local API item {key} has an invalid parent identity")
+    elif expected_parent is None:
         if parent_key not in (None, ""):
             raise ValueError(f"Top-level item {key} has a parent identity")
     elif parent_key != expected_parent:
@@ -311,23 +302,6 @@ def _validate_item(
         raise ValueError(f"Local API item {key} has inconsistent library identity")
     seen_keys.add(key)
     return data, library, key, version
-
-
-def _has_exact_manual_tag(data: dict[str, Any], selected_tag: str) -> bool:
-    tags = data.get("tags")
-    if not isinstance(tags, list):
-        return False
-    for tag in tags:
-        if not isinstance(tag, dict) or tag.get("tag") != selected_tag:
-            continue
-        tag_type = tag.get("type", 0)
-        if (
-            isinstance(tag_type, int)
-            and not isinstance(tag_type, bool)
-            and tag_type == 0
-        ):
-            return True
-    return False
 
 
 def _optional_string(value: object) -> str | None:
@@ -676,14 +650,6 @@ def _parse_paper(
 ) -> Paper:
     diagnostics: list[Diagnostic] = []
     item_type = _optional_string(data.get("itemType")) or "unknown"
-    if item_type in _NON_BIBLIOGRAPHIC_TYPES:
-        diagnostics.append(
-            Diagnostic(
-                "unsupported-top-level-item",
-                f"Item {key} is not a supported bibliographic item",
-                True,
-            )
-        )
 
     title = _optional_string(data.get("title"))
     if title is None:
@@ -727,7 +693,15 @@ def _parse_paper(
         if attachment is not None:
             attachments.append(attachment)
     attachments.sort(key=lambda attachment: attachment.key)
-    if len(attachments) > 1:
+    if not attachments:
+        diagnostics.append(
+            Diagnostic(
+                "no-pdf-attachment",
+                f"Item {key} has no PDF attachment",
+                True,
+            )
+        )
+    elif len(attachments) > 1:
         diagnostics.append(
             Diagnostic(
                 "multiple-pdf-candidates",
@@ -774,13 +748,14 @@ def _parse_paper(
     )
 
 
-def _read_snapshot(client: _LocalPaperClient, tag: str) -> tuple[Paper, ...]:
+def _read_snapshot(client: _LocalPaperClient) -> tuple[Paper, ...]:
     known_server_id: str | None = None
     for _attempt in range(_MAX_ATTEMPTS):
         start_version, server_id = client.library_version(known_server_id)
         known_server_id = server_id
         try:
-            raw_top_items = client.tagged_top_items(tag, server_id)
+            raw_top_items = client.top_items(server_id)
+            raw_attachment_items = client.attachment_items(server_id)
         except _PaginationChanged:
             end_version, _end_server_id = client.library_version(server_id)
             if end_version != start_version:
@@ -789,7 +764,7 @@ def _read_snapshot(client: _LocalPaperClient, tag: str) -> tuple[Paper, ...]:
                 "Local API pagination changed within a stable library version"
             ) from None
 
-        seen_keys: set[str] = set()
+        top_keys: set[str] = set()
         highest_item_version = 0
         library: tuple[str, int] | None = None
         selected: list[tuple[dict[str, Any], dict[str, Any], str, int]] = []
@@ -798,42 +773,57 @@ def _read_snapshot(client: _LocalPaperClient, tag: str) -> tuple[Paper, ...]:
                 raw_item,
                 expected_parent=None,
                 expected_library=library,
-                seen_keys=seen_keys,
+                seen_keys=top_keys,
             )
             if library is None:
                 library = item_library
             highest_item_version = max(highest_item_version, version)
-            if _has_exact_manual_tag(data, tag):
+            if data["itemType"] not in _NON_BIBLIOGRAPHIC_TYPES:
                 selected.append((raw_item, data, key, version))
 
-        child_sets = []
-        unstable_pagination = False
-        for _item, _data, parent_key, _version in selected:
-            children = []
-            try:
-                raw_children = client.children(parent_key, server_id)
-            except _PaginationChanged:
-                end_version, _end_server_id = client.library_version(server_id)
-                if end_version != start_version:
-                    unstable_pagination = True
-                    break
+        attachment_seen_keys: set[str] = set()
+        children_by_parent: dict[
+            str, list[tuple[dict[str, Any], dict[str, Any], str, int]]
+        ] = {key: [] for _item, _data, key, _version in selected}
+        join_error: str | None = None
+        for raw_attachment in raw_attachment_items:
+            data, item_library, key, version = _validate_item(
+                raw_attachment,
+                expected_parent=_ANY_PARENT,
+                expected_library=library,
+                seen_keys=attachment_seen_keys,
+            )
+            if library is None:
+                library = item_library
+            if data["itemType"] != "attachment":
                 raise ValueError(
-                    "Local API pagination changed within a stable library version"
-                ) from None
-            for raw_child in raw_children:
-                child_data, child_library, child_key, child_version = _validate_item(
-                    raw_child,
-                    expected_parent=parent_key,
-                    expected_library=library,
-                    seen_keys=seen_keys,
+                    f"Local API attachment query returned non-attachment item {key}"
                 )
-                if library is None:
-                    library = child_library
-                highest_item_version = max(highest_item_version, child_version)
-                children.append((raw_child, child_data, child_key, child_version))
-            child_sets.append(tuple(children))
-        if unstable_pagination:
-            continue
+            highest_item_version = max(highest_item_version, version)
+            parent_key = data.get("parentItem")
+            if parent_key in (None, ""):
+                continue
+            if key in top_keys:
+                join_error = f"Local API returned duplicate item key {key}"
+                break
+            if parent_key not in top_keys:
+                # An embedded image can belong to a child note, absent from /items/top.
+                if data.get("linkMode") == "embedded_image":
+                    continue
+                join_error = (
+                    f"Local API attachment {key} has an unknown parent identity"
+                )
+                break
+            if parent_key in children_by_parent:
+                children_by_parent[parent_key].append(
+                    (raw_attachment, data, key, version)
+                )
+
+        if join_error is not None:
+            end_version, _ = client.library_version(server_id)
+            if end_version != start_version:
+                continue
+            raise ValueError(join_error)
 
         if library is None:
             papers: tuple[Paper, ...] = ()
@@ -845,13 +835,11 @@ def _read_snapshot(client: _LocalPaperClient, tag: str) -> tuple[Paper, ...]:
                     key=key,
                     version=version,
                     library=library,
-                    children=children,
+                    children=tuple(children_by_parent[key]),
                     client=client,
                     server_id=server_id,
                 )
-                for (item, data, key, version), children in zip(
-                    selected, child_sets, strict=True
-                )
+                for item, data, key, version in selected
             )
 
         end_version, end_server_id = client.library_version(server_id)
@@ -875,12 +863,11 @@ def _read_snapshot(client: _LocalPaperClient, tag: str) -> tuple[Paper, ...]:
     raise RuntimeError("Zotero library changed during four snapshot attempts")
 
 
-def iter_papers(*, tag: str) -> Iterator[Paper]:
-    """Return an iterator over one complete stable local Zotero snapshot."""
-    _validate_tag(tag)
+def iter_papers() -> Iterator[Paper]:
+    """Return all bibliographic items from one complete stable local snapshot."""
     client = _LocalPaperClient()
     try:
-        snapshot = _read_snapshot(client, tag)
+        snapshot = _read_snapshot(client)
     finally:
         client.close()
     return iter(snapshot)

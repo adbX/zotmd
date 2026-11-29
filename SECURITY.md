@@ -2,11 +2,7 @@
 
 ## Supported versions
 
-| Version | Supported |
-|---|---|
-| 0.5.x (unreleased) | No |
-| 0.4.x | Yes |
-| 0.3.x and earlier | No |
+Security fixes go into the current release. ZotMD does not backport fixes to older releases.
 
 ## Reporting a vulnerability
 
