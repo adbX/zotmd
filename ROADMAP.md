@@ -4,7 +4,7 @@ ZotMD synchronizes one personal Zotero library and its PDF annotations to genera
 
 ## Product direction
 
-The 0.6 paper-source implementation reads one stable personal-library snapshot, excludes standalone notes and attachments, and validates already-local stored PDFs without using synchronization configuration or state. It returns unresolved bibliographic items with stable diagnostics, including a missing-PDF diagnostic, instead of hiding them. The implementation is complete but not published; the existing note synchronizer remains on the Web API.
+The 0.6 paper-source API reads one stable personal-library snapshot, excludes standalone notes and attachments, and validates already-local stored PDFs without using synchronization configuration or state. It returns unresolved bibliographic items with diagnostics, including a missing-PDF diagnostic, instead of hiding them. The note synchronizer continues to use the Web API.
 
 Later work will connect the all-library source API to paper catalogs and portable processing manifests. It may also improve configuration diagnostics, template tooling, and source coverage. New capabilities must preserve deterministic output, read-only remote access, dry-run immutability, and recoverable local mutations.
 

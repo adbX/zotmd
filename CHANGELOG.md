@@ -2,7 +2,7 @@
 
 This changelog records user-visible changes to ZotMD.
 
-## 0.6.0 - Unreleased
+## 0.6.0 - 2026-11-29
 
 ### Added
 

@@ -2,9 +2,11 @@
 
 ## Supported versions
 
+The table applies from publication of 0.6.0. A supported line receives security fixes.
+
 | Version | Supported |
 |---|---|
-| 0.6.x (unreleased) | No |
+| 0.6.x | Yes |
 | 0.5.x | No |
 | 0.4.x | Yes |
 | 0.3.x and earlier | No |

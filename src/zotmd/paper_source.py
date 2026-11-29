@@ -764,7 +764,6 @@ def _read_snapshot(client: _LocalPaperClient) -> tuple[Paper, ...]:
                 "Local API pagination changed within a stable library version"
             ) from None
 
-        top_seen_keys: set[str] = set()
         top_keys: set[str] = set()
         highest_item_version = 0
         library: tuple[str, int] | None = None
@@ -774,11 +773,10 @@ def _read_snapshot(client: _LocalPaperClient) -> tuple[Paper, ...]:
                 raw_item,
                 expected_parent=None,
                 expected_library=library,
-                seen_keys=top_seen_keys,
+                seen_keys=top_keys,
             )
             if library is None:
                 library = item_library
-            top_keys.add(key)
             highest_item_version = max(highest_item_version, version)
             if data["itemType"] not in _NON_BIBLIOGRAPHIC_TYPES:
                 selected.append((raw_item, data, key, version))
@@ -787,6 +785,7 @@ def _read_snapshot(client: _LocalPaperClient) -> tuple[Paper, ...]:
         children_by_parent: dict[
             str, list[tuple[dict[str, Any], dict[str, Any], str, int]]
         ] = {key: [] for _item, _data, key, _version in selected}
+        join_error: str | None = None
         for raw_attachment in raw_attachment_items:
             data, item_library, key, version = _validate_item(
                 raw_attachment,
@@ -804,16 +803,27 @@ def _read_snapshot(client: _LocalPaperClient) -> tuple[Paper, ...]:
             parent_key = data.get("parentItem")
             if parent_key in (None, ""):
                 continue
+            if key in top_keys:
+                join_error = f"Local API returned duplicate item key {key}"
+                break
             if parent_key not in top_keys:
-                raise ValueError(
+                # An embedded image can belong to a child note, absent from /items/top.
+                if data.get("linkMode") == "embedded_image":
+                    continue
+                join_error = (
                     f"Local API attachment {key} has an unknown parent identity"
                 )
-            if key in top_keys:
-                raise ValueError(f"Local API returned duplicate item key {key}")
+                break
             if parent_key in children_by_parent:
                 children_by_parent[parent_key].append(
                     (raw_attachment, data, key, version)
                 )
+
+        if join_error is not None:
+            end_version, _ = client.library_version(server_id)
+            if end_version != start_version:
+                continue
+            raise ValueError(join_error)
 
         if library is None:
             papers: tuple[Paper, ...] = ()

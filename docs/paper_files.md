@@ -93,7 +93,7 @@ ZotMD reads:
 4. Eligible stored enclosure paths
 5. Ending library version and server ID
 
-Standalone notes and attachments are excluded from paper records. The top-level and attachment queries are each paginated once per snapshot attempt; ZotMD does not issue one child-list request per paper.
+Standalone notes and attachments are excluded from paper records. An image embedded in a child note belongs to that note, not to the paper. ZotMD ignores it without reading the note or the image. The top-level and attachment queries are each paginated once per snapshot attempt; ZotMD does not issue one child-list request per paper.
 
 The start and end values must match. A changed library triggers up to three complete retries after the initial attempt. A fourth unstable result raises `RuntimeError`; no partial iterator escapes.
 

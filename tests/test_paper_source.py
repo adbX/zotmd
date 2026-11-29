@@ -720,6 +720,58 @@ def test_pagination_change_invalidates_a_stable_library(install_client):
     assert client.closed
 
 
+def test_child_note_image_does_not_hide_its_paper(install_client):
+    paper = api_item("PARENT23")
+    pdf = api_item(
+        "ATTACH23",
+        item_type="attachment",
+        parent="PARENT23",
+        filename="paper.pdf",
+        contentType="application/pdf",
+        linkMode="linked_file",
+    )
+    image = api_item(
+        "EMBED234",
+        item_type="attachment",
+        parent="CHLDNTE2",
+        filename="image.png",
+        contentType="image/png",
+        linkMode="embedded_image",
+    )
+    install_client(RecordingLocalClient(top_items=(paper,), attachments=(image, pdf)))
+
+    (discovered,) = iter_papers()
+
+    assert discovered.key == "PARENT23"
+    assert [attachment.key for attachment in discovered.pdf_attachments] == ["ATTACH23"]
+
+
+def test_parent_added_between_queries_retries_the_whole_snapshot(install_client):
+    paper = api_item("PARENT23", version=11)
+    pdf = api_item(
+        "ATTACH23",
+        item_type="attachment",
+        parent="PARENT23",
+        version=11,
+        filename="paper.pdf",
+        contentType="application/pdf",
+        linkMode="linked_file",
+    )
+
+    class ChangingLibrary(RecordingLocalClient):
+        def top_items(self, expected_server_id: str):
+            result = super().top_items(expected_server_id)
+            self.top_items_result = (paper,)
+            return result
+
+    install_client(ChangingLibrary(versions=[10, 11, 11, 11], attachments=(pdf,)))
+
+    (discovered,) = iter_papers()
+
+    assert discovered.key == "PARENT23"
+    assert [attachment.key for attachment in discovered.pdf_attachments] == ["ATTACH23"]
+
+
 def test_attachment_with_unknown_parent_invalidates_snapshot(install_client):
     parent = api_item("PARENT23")
     wrong_child = api_item("ATTACH23", item_type="attachment", parent="MTHER234")
