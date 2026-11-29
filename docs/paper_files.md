@@ -55,7 +55,7 @@ Fingerprint again before accepting later work when source changes matter.
 | `missing-title` | Yes | Blank top-level title |
 | `missing-citation-key` | Yes | No native or structured `Extra` key |
 | `invalid-citation-key` | Yes | Unsafe selected key |
-| `unsupported-top-level-item` | Yes | Tagged note, attachment, annotation, or other unsupported item |
+| `no-pdf-attachment` | Yes | No PDF candidate is attached |
 | `multiple-pdf-candidates` | Yes | More than one PDF candidate |
 | `invalid-doi` | No | DOI does not normalize |
 | `conflicting-doi` | No | Dedicated and structured DOI values disagree |
@@ -88,10 +88,12 @@ Messages may include Zotero item or attachment keys. They omit titles, creators,
 ZotMD reads:
 
 1. Starting library version and Zotero server ID
-2. Every selected top-level page
-3. Each selected item's child pages, serially
+2. Every non-trashed top-level item page
+3. Every non-trashed attachment page
 4. Eligible stored enclosure paths
 5. Ending library version and server ID
+
+Standalone notes and attachments are excluded from paper records. The top-level and attachment queries are each paginated once per snapshot attempt; ZotMD does not issue one child-list request per paper.
 
 The start and end values must match. A changed library triggers up to three complete retries after the initial attempt. A fourth unstable result raises `RuntimeError`; no partial iterator escapes.
 

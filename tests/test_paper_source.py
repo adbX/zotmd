@@ -31,7 +31,7 @@ def api_item(
         "itemType": item_type,
         "title": "Synthetic paper",
         "citationKey": "example2026",
-        "tags": [{"tag": "paper-source"}],
+        "tags": [],
         **data,
     }
     if parent is not None:
@@ -54,12 +54,12 @@ class RecordingLocalClient:
         *,
         versions: list[int] | None = None,
         top_items: tuple[dict[str, Any], ...] = (),
-        children: dict[str, tuple[dict[str, Any], ...] | BaseException] | None = None,
+        attachments: tuple[dict[str, Any], ...] | BaseException = (),
         file_urls: dict[str, str] | None = None,
     ) -> None:
         self.versions = iter(versions or [10, 10])
-        self.top_items = top_items
-        self.child_items = children or {}
+        self.top_items_result = top_items
+        self.attachments_result = attachments
         self.file_urls = file_urls or {}
         self.calls: list[tuple[Any, ...]] = []
         self.closed = False
@@ -68,16 +68,15 @@ class RecordingLocalClient:
         self.calls.append(("library_version", expected_server_id))
         return next(self.versions), "synthetic-server"
 
-    def tagged_top_items(self, tag: str, expected_server_id: str):
-        self.calls.append(("tagged_top_items", tag, expected_server_id))
-        return self.top_items
+    def top_items(self, expected_server_id: str):
+        self.calls.append(("top_items", expected_server_id))
+        return self.top_items_result
 
-    def children(self, item_key: str, expected_server_id: str):
-        self.calls.append(("children", item_key, expected_server_id))
-        result = self.child_items.get(item_key, ())
-        if isinstance(result, BaseException):
-            raise result
-        return result
+    def attachment_items(self, expected_server_id: str):
+        self.calls.append(("attachment_items", expected_server_id))
+        if isinstance(self.attachments_result, BaseException):
+            raise self.attachments_result
+        return self.attachments_result
 
     def file_url(self, attachment_key: str, expected_server_id: str):
         self.calls.append(("file_url", attachment_key, expected_server_id))
@@ -95,11 +94,11 @@ class PaginationChangingClient(RecordingLocalClient):
         )
         self._changed = False
 
-    def tagged_top_items(self, tag: str, expected_server_id: str):
+    def top_items(self, expected_server_id: str):
         if not self._changed:
             self._changed = True
             raise paper_source._PaginationChanged("synthetic total changed")
-        return super().tagged_top_items(tag, expected_server_id)
+        return super().top_items(expected_server_id)
 
 
 @pytest.fixture
@@ -110,51 +109,46 @@ def install_client(monkeypatch) -> Callable[[RecordingLocalClient], None]:
     return install
 
 
-@pytest.mark.parametrize(
-    "tag", ["", "   ", "-excluded", "line\nbreak", "nul\x00", "control\u0085"]
-)
-def test_invalid_tag_is_rejected_before_client_construction(monkeypatch, tag):
-    monkeypatch.setattr(
-        paper_source,
-        "_LocalPaperClient",
-        lambda: pytest.fail("client should not be constructed"),
-    )
-
-    with pytest.raises(ValueError):
-        iter_papers(tag=tag)
-
-
-def test_non_string_tag_is_rejected_before_client_construction(monkeypatch):
-    monkeypatch.setattr(
-        paper_source,
-        "_LocalPaperClient",
-        lambda: pytest.fail("client should not be constructed"),
-    )
-
-    with pytest.raises(TypeError):
-        iter_papers(tag=1)  # type: ignore[arg-type]
-
-
-def test_snapshot_filters_exact_manual_tag_and_orders_papers(install_client):
-    automatic = api_item("AUTM2345", tags=[{"tag": "paper-source", "type": 1}])
-    boolean_type = api_item("BMMN2345", tags=[{"tag": "paper-source", "type": False}])
-    float_type = api_item("FMMT2345", tags=[{"tag": "paper-source", "type": 0.0}])
-    broader = api_item("BRMAD234", tags=[{"tag": "paper-source-extra"}])
-    last = api_item("ZZZZZZZZ")
+def test_snapshot_includes_all_bibliographic_items_and_orders_papers(
+    install_client,
+):
+    automatic = api_item("AUTM2345", tags=[{"tag": "automatic", "type": 1}])
+    boolean_type = api_item("BMMN2345", tags=[{"tag": "boolean", "type": False}])
+    broader = api_item("BRMAD234", item_type="book")
+    float_type = api_item("FMMT2345", tags=[{"tag": "float", "type": 0.0}])
+    last = api_item("ZZZZZZZZ", item_type="report")
     first = api_item("AAAAAAAA", library_id=123)
+    standalone_note = api_item("NTEA2345", item_type="note")
+    standalone_attachment = api_item("STND2345", item_type="attachment")
     client = RecordingLocalClient(
-        top_items=(last, broader, first, automatic, boolean_type, float_type)
+        top_items=(
+            standalone_attachment,
+            last,
+            broader,
+            first,
+            automatic,
+            standalone_note,
+            boolean_type,
+            float_type,
+        ),
+        attachments=(standalone_attachment,),
     )
     install_client(client)
 
-    papers = list(iter_papers(tag="paper-source"))
+    papers = list(iter_papers())
 
-    assert [paper.key for paper in papers] == ["AAAAAAAA", "ZZZZZZZZ"]
+    assert [paper.key for paper in papers] == [
+        "AAAAAAAA",
+        "AUTM2345",
+        "BMMN2345",
+        "BRMAD234",
+        "FMMT2345",
+        "ZZZZZZZZ",
+    ]
     assert client.calls == [
         ("library_version", None),
-        ("tagged_top_items", "paper-source", "synthetic-server"),
-        ("children", "ZZZZZZZZ", "synthetic-server"),
-        ("children", "AAAAAAAA", "synthetic-server"),
+        ("top_items", "synthetic-server"),
+        ("attachment_items", "synthetic-server"),
         ("library_version", "synthetic-server"),
         ("close",),
     ]
@@ -193,7 +187,7 @@ def test_snapshot_parses_complete_metadata_and_identifiers(install_client):
     client = RecordingLocalClient(top_items=(item,))
     install_client(client)
 
-    paper = next(iter_papers(tag="paper-source"))
+    paper = next(iter_papers())
 
     assert paper.server_id == "synthetic-server"
     assert paper.library_type == "user"
@@ -237,7 +231,7 @@ def test_invalid_identifier_values_are_retained_without_normalized_forms(
     client = RecordingLocalClient(top_items=(item,))
     install_client(client)
 
-    paper = next(iter_papers(tag="paper-source"))
+    paper = next(iter_papers())
 
     assert [
         (value.kind, value.raw, value.normalized) for value in paper.identifiers
@@ -248,13 +242,13 @@ def test_invalid_identifier_values_are_retained_without_normalized_forms(
     assert {diagnostic.code for diagnostic in paper.diagnostics} == {
         "invalid-doi",
         "invalid-arxiv",
+        "no-pdf-attachment",
     }
 
 
-def test_missing_metadata_and_unsupported_top_level_are_diagnostic(install_client):
+def test_missing_metadata_and_pdf_are_diagnostic(install_client):
     item = api_item(
-        "NTETMP23",
-        item_type="note",
+        "MTDT2345",
         title=" ",
         citationKey=" ",
         extra="",
@@ -262,15 +256,15 @@ def test_missing_metadata_and_unsupported_top_level_are_diagnostic(install_clien
     client = RecordingLocalClient(top_items=(item,))
     install_client(client)
 
-    paper = next(iter_papers(tag="paper-source"))
+    paper = next(iter_papers())
 
     assert paper.title is None
     assert paper.citation_key is None
     assert paper.primary_pdf is None
     assert {diagnostic.code for diagnostic in paper.diagnostics} == {
-        "unsupported-top-level-item",
         "missing-title",
         "missing-citation-key",
+        "no-pdf-attachment",
     }
 
 
@@ -294,7 +288,7 @@ def test_available_stored_pdf_uses_enclosure_without_reading_bytes(
         mtime=1234,
     )
     child["links"] = {"enclosure": {"href": path.as_uri()}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
     reads = []
     real_read = paper_source._inspect_local_file
@@ -305,7 +299,7 @@ def test_available_stored_pdf_uses_enclosure_without_reading_bytes(
 
     monkeypatch.setattr(paper_source, "_inspect_local_file", inspect_without_read)
 
-    paper = next(iter_papers(tag="paper-source"))
+    paper = next(iter_papers())
     attachment = paper.pdf_attachments[0]
 
     assert reads == [path]
@@ -313,6 +307,7 @@ def test_available_stored_pdf_uses_enclosure_without_reading_bytes(
     assert attachment.path == path
     assert attachment.local_size == len(content)
     assert paper.primary_pdf is attachment
+    assert attachment.fingerprint().sha256 == hashlib.sha256(content).hexdigest()
     assert all(call[0] != "file_url" for call in client.calls)
 
 
@@ -331,7 +326,7 @@ def test_discovery_and_record_operations_do_not_read_pdf_content(
         linkMode="imported_file",
     )
     child["links"] = {"enclosure": {"href": path.as_uri()}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
     monkeypatch.setattr(
         os,
@@ -339,7 +334,7 @@ def test_discovery_and_record_operations_do_not_read_pdf_content(
         lambda *_args: pytest.fail("discovery must not read PDF content"),
     )
 
-    paper = next(iter_papers(tag="paper-source"))
+    paper = next(iter_papers())
     same_paper = paper
 
     assert paper == same_paper
@@ -361,12 +356,12 @@ def test_stored_pdf_falls_back_to_file_url(tmp_path, install_client):
     )
     client = RecordingLocalClient(
         top_items=(parent,),
-        children={"PARENT23": (child,)},
+        attachments=(child,),
         file_urls={"ATTACH23": path.as_uri()},
     )
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    attachment = next(iter_papers()).pdf_attachments[0]
 
     assert attachment.path == path
     assert ("file_url", "ATTACH23", "synthetic-server") in client.calls
@@ -393,10 +388,10 @@ def test_linked_and_unknown_modes_never_resolve_paths(
         linkMode=link_mode,
     )
     child["links"] = {"enclosure": {"href": "file:///private/paper.pdf"}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    attachment = next(iter_papers()).pdf_attachments[0]
 
     assert attachment.availability is expected
     assert attachment.path is None
@@ -424,12 +419,10 @@ def test_any_second_pdf_candidate_blocks_primary_selection(tmp_path, install_cli
         contentType="application/pdf",
         linkMode="linked_file",
     )
-    client = RecordingLocalClient(
-        top_items=(parent,), children={"PARENT23": (linked, available)}
-    )
+    client = RecordingLocalClient(top_items=(parent,), attachments=(linked, available))
     install_client(client)
 
-    paper = next(iter_papers(tag="paper-source"))
+    paper = next(iter_papers())
 
     assert [attachment.key for attachment in paper.pdf_attachments] == [
         "AVAIL234",
@@ -466,10 +459,10 @@ def test_unsafe_enclosure_uris_are_diagnostic(uri, install_client):
         linkMode="imported_file",
     )
     child["links"] = {"enclosure": {"href": uri}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    attachment = next(iter_papers()).pdf_attachments[0]
 
     assert attachment.availability is AttachmentAvailability.INVALID
     assert [diagnostic.code for diagnostic in attachment.diagnostics] == [
@@ -490,10 +483,10 @@ def test_percent_encoded_unicode_filename_is_decoded(tmp_path, install_client):
         linkMode="imported_file",
     )
     child["links"] = {"enclosure": {"href": path.as_uri()}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    attachment = next(iter_papers()).pdf_attachments[0]
 
     assert attachment.path == path
     assert attachment.availability is AttachmentAvailability.AVAILABLE
@@ -515,10 +508,10 @@ def test_mime_extension_disagreement_is_diagnostic(
         contentType=content_type,
         linkMode="imported_file",
     )
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    attachment = next(iter_papers()).pdf_attachments[0]
 
     assert attachment.availability is AttachmentAvailability.INVALID
     assert "mime-extension-mismatch" in {
@@ -542,10 +535,10 @@ def test_malformed_zotero_md5_is_blocking(md5, tmp_path, install_client):
         md5=md5,
     )
     child["links"] = {"enclosure": {"href": path.as_uri()}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    attachment = next(iter_papers()).pdf_attachments[0]
 
     assert attachment.availability is AttachmentAvailability.INVALID
     assert attachment.path is None
@@ -594,11 +587,13 @@ def test_invalid_local_files_are_diagnostic(tmp_path, install_client, kind):
         linkMode="imported_file",
     )
     child["links"] = {"enclosure": {"href": path.as_uri()}}
-    client = RecordingLocalClient(top_items=(parent,), children={"PARENT23": (child,)})
+    client = RecordingLocalClient(top_items=(parent,), attachments=(child,))
     install_client(client)
 
-    attachment = next(iter_papers(tag="paper-source")).pdf_attachments[0]
+    paper = next(iter_papers())
+    attachment = paper.pdf_attachments[0]
 
+    assert paper.primary_pdf is None
     assert (attachment.availability, attachment.diagnostics[0].code) == expected
 
 
@@ -608,9 +603,9 @@ def test_unstable_snapshot_retries_three_times_then_fails(install_client):
     install_client(client)
 
     with pytest.raises(RuntimeError, match="four snapshot attempts"):
-        iter_papers(tag="paper-source")
+        iter_papers()
 
-    assert [call[0] for call in client.calls].count("tagged_top_items") == 4
+    assert [call[0] for call in client.calls].count("top_items") == 4
     assert client.closed
 
 
@@ -618,22 +613,22 @@ def test_unstable_snapshot_is_discarded_before_a_successful_retry(install_client
     client = RecordingLocalClient(versions=[1, 2, 3, 3])
     install_client(client)
 
-    assert list(iter_papers(tag="paper-source")) == []
-    assert [call[0] for call in client.calls].count("tagged_top_items") == 2
+    assert list(iter_papers()) == []
+    assert [call[0] for call in client.calls].count("top_items") == 2
     assert client.closed
 
 
-def test_later_child_failure_returns_no_partial_iterator(install_client):
+def test_attachment_query_failure_returns_no_partial_iterator(install_client):
     first = api_item("FIRST234")
     second = api_item("SECMND23")
     client = RecordingLocalClient(
         top_items=(first, second),
-        children={"SECMND23": ConnectionError("later child failed")},
+        attachments=ConnectionError("attachment query failed"),
     )
     install_client(client)
 
-    with pytest.raises(ConnectionError, match="later child failed"):
-        iter_papers(tag="paper-source")
+    with pytest.raises(ConnectionError, match="attachment query failed"):
+        iter_papers()
 
     assert client.closed
 
@@ -665,7 +660,7 @@ def test_malformed_top_level_item_invalidates_snapshot(install_client, mutate):
     install_client(client)
 
     with pytest.raises(ValueError):
-        iter_papers(tag="paper-source")
+        iter_papers()
 
     assert client.closed
 
@@ -675,22 +670,16 @@ def test_item_version_above_stable_library_invalidates_snapshot(
     install_client, location
 ):
     parent = api_item("PARENT23", version=11 if location == "top" else 1)
-    children = (
-        {
-            "PARENT23": (
-                api_item(
-                    "ATTACH23", item_type="attachment", parent="PARENT23", version=11
-                ),
-            )
-        }
+    attachments = (
+        (api_item("ATTACH23", item_type="attachment", parent="PARENT23", version=11),)
         if location == "child"
-        else None
+        else ()
     )
-    client = RecordingLocalClient(top_items=(parent,), children=children)
+    client = RecordingLocalClient(top_items=(parent,), attachments=attachments)
     install_client(client)
 
     with pytest.raises(ValueError, match="exceeds the stable library version"):
-        iter_papers(tag="paper-source")
+        iter_papers()
 
     assert client.closed
 
@@ -703,7 +692,7 @@ def test_newer_item_version_retries_with_a_changed_library(install_client):
     )
     install_client(client)
 
-    papers = tuple(iter_papers(tag="paper-source"))
+    papers = tuple(iter_papers())
 
     assert len(papers) == 1
     assert papers[0].version == 11
@@ -714,7 +703,7 @@ def test_pagination_change_retries_with_a_changed_library(install_client):
     client = PaginationChangingClient(versions=[10, 11, 11, 11])
     install_client(client)
 
-    papers = tuple(iter_papers(tag="paper-source"))
+    papers = tuple(iter_papers())
 
     assert len(papers) == 1
     assert papers[0].version == 11
@@ -726,21 +715,19 @@ def test_pagination_change_invalidates_a_stable_library(install_client):
     install_client(client)
 
     with pytest.raises(ValueError, match="within a stable library version"):
-        iter_papers(tag="paper-source")
+        iter_papers()
 
     assert client.closed
 
 
-def test_duplicate_and_wrong_parent_children_invalidate_snapshot(install_client):
+def test_attachment_with_unknown_parent_invalidates_snapshot(install_client):
     parent = api_item("PARENT23")
-    wrong_child = api_item("ATTACH23", item_type="note", parent="MTHER234")
-    client = RecordingLocalClient(
-        top_items=(parent,), children={"PARENT23": (wrong_child,)}
-    )
+    wrong_child = api_item("ATTACH23", item_type="attachment", parent="MTHER234")
+    client = RecordingLocalClient(top_items=(parent,), attachments=(wrong_child,))
     install_client(client)
 
-    with pytest.raises(ValueError):
-        iter_papers(tag="paper-source")
+    with pytest.raises(ValueError, match="unknown parent identity"):
+        iter_papers()
 
 
 def test_child_without_item_type_invalidates_snapshot(install_client):
@@ -754,13 +741,11 @@ def test_child_without_item_type_invalidates_snapshot(install_client):
         linkMode="imported_file",
     )
     malformed_child["data"].pop("itemType")
-    client = RecordingLocalClient(
-        top_items=(parent,), children={"PARENT23": (malformed_child,)}
-    )
+    client = RecordingLocalClient(top_items=(parent,), attachments=(malformed_child,))
     install_client(client)
 
     with pytest.raises(ValueError, match="item type"):
-        iter_papers(tag="paper-source")
+        iter_papers()
 
 
 def test_local_adapter_uses_only_characterized_get_requests(monkeypatch):
@@ -782,8 +767,6 @@ def test_local_adapter_uses_only_characterized_get_requests(monkeypatch):
         if path == "/api/users/0/items":
             return httpx2.Response(200, headers=headers, json=[])
         if path == "/api/users/0/items/top":
-            return httpx2.Response(200, headers=headers, json=[])
-        if path == "/api/users/0/items/PARENT23/children":
             return httpx2.Response(200, headers=headers, json=[])
         if path == "/api/users/0/items/ATTACH23/file/view/url":
             return httpx2.Response(
@@ -808,8 +791,8 @@ def test_local_adapter_uses_only_characterized_get_requests(monkeypatch):
     assert client._zot.api_key is None
     assert client._zot.local_api_key is None
     assert client.library_version() == (42, "synthetic-server")
-    assert client.tagged_top_items("paper-source", "synthetic-server") == ()
-    assert client.children("PARENT23", "synthetic-server") == ()
+    assert client.top_items("synthetic-server") == ()
+    assert client.attachment_items("synthetic-server") == ()
     assert (
         client.file_url("ATTACH23", "synthetic-server") == "file:///synthetic/paper.pdf"
     )
@@ -819,7 +802,12 @@ def test_local_adapter_uses_only_characterized_get_requests(monkeypatch):
     assert clients[0].is_closed
     assert client_options[0]["trust_env"] is False
     assert [request.method for request in requests] == ["GET"] * 4
-    assert all(request.url.host == "localhost" for request in requests)
+    assert all(
+        request.url.scheme == "http"
+        and request.url.host in {"localhost", "127.0.0.1"}
+        and request.url.port == 23119
+        for request in requests
+    )
     assert all(request.headers["zotero-api-version"] == "3" for request in requests)
     assert all("authorization" not in request.headers for request in requests)
     assert "zotero-server-id" not in requests[0].headers
@@ -828,11 +816,13 @@ def test_local_adapter_uses_only_characterized_get_requests(monkeypatch):
         for request in requests[1:]
     )
     top_request = requests[1]
-    assert top_request.url.params["tag"] == "paper-source"
+    assert "tag" not in top_request.url.params
     assert top_request.url.params["limit"] == "100"
     assert top_request.url.params["includeTrashed"] == "0"
-    child_request = requests[2]
-    assert child_request.url.params["itemType"] == "attachment"
+    attachment_request = requests[2]
+    assert attachment_request.url.path == "/api/users/0/items"
+    assert attachment_request.url.params["itemType"] == "attachment"
+    assert attachment_request.url.params["includeTrashed"] == "0"
 
 
 def test_local_adapter_materializes_valid_pagination_on_the_same_endpoint(monkeypatch):
@@ -848,7 +838,7 @@ def test_local_adapter_materializes_valid_pagination_on_the_same_endpoint(monkey
         if request.url.params.get("start") is None:
             next_url = (
                 "http://localhost:23119/api/users/0/items/top"
-                "?tag=paper-source&limit=100&includeTrashed=0"
+                "?limit=100&includeTrashed=0"
                 "&format=json&locale=en-US&start=1"
             )
             headers["Link"] = f'<{next_url}>; rel="next"'
@@ -864,7 +854,7 @@ def test_local_adapter_materializes_valid_pagination_on_the_same_endpoint(monkey
     monkeypatch.setattr(pyzotero_client_module.httpx2, "Client", client_factory)
     client = paper_source._LocalPaperClient()
     try:
-        assert client.tagged_top_items("paper-source", "synthetic-server") == (
+        assert client.top_items("synthetic-server") == (
             {"page": 1},
             {"page": 2},
         )
@@ -890,7 +880,7 @@ def test_local_adapter_rejects_pagination_that_is_not_contiguous(
         next_start = next_starts[len(requests) - 1]
         next_url = (
             "http://localhost:23119/api/users/0/items/top"
-            "?tag=paper-source&limit=100&includeTrashed=0"
+            "?limit=100&includeTrashed=0"
             f"&format=json&locale=en-US&start={next_start}"
         )
         return httpx2.Response(
@@ -913,7 +903,7 @@ def test_local_adapter_rejects_pagination_that_is_not_contiguous(
     client = paper_source._LocalPaperClient()
     try:
         with pytest.raises(ValueError, match="not contiguous"):
-            client.tagged_top_items("paper-source", "synthetic-server")
+            client.top_items("synthetic-server")
     finally:
         client.close()
 
@@ -942,7 +932,7 @@ def test_local_adapter_rejects_missing_final_page(monkeypatch):
     client = paper_source._LocalPaperClient()
     try:
         with pytest.raises(ValueError, match="ended before Total-Results"):
-            client.tagged_top_items("paper-source", "synthetic-server")
+            client.top_items("synthetic-server")
     finally:
         client.close()
 
@@ -960,7 +950,7 @@ def test_local_adapter_rejects_empty_intermediate_page(monkeypatch):
                         "Total-Results": "1",
                         "Link": (
                             "<http://localhost:23119/api/users/0/items/top?"
-                            "tag=paper-source&limit=100&includeTrashed=0&start=0>; "
+                            "limit=100&includeTrashed=0&start=0>; "
                             'rel="next"'
                         ),
                     },
@@ -974,7 +964,7 @@ def test_local_adapter_rejects_empty_intermediate_page(monkeypatch):
     client = paper_source._LocalPaperClient()
     try:
         with pytest.raises(ValueError, match="empty intermediate page"):
-            client.tagged_top_items("paper-source", "synthetic-server")
+            client.top_items("synthetic-server")
     finally:
         client.close()
 
@@ -998,7 +988,7 @@ def test_local_adapter_requires_valid_total_results(monkeypatch, total):
     client = paper_source._LocalPaperClient()
     try:
         with pytest.raises(ValueError, match="valid Total-Results"):
-            client.tagged_top_items("paper-source", "synthetic-server")
+            client.top_items("synthetic-server")
     finally:
         client.close()
 
@@ -1011,7 +1001,7 @@ def test_local_adapter_rejects_pagination_to_another_endpoint(monkeypatch):
         requests.append(request)
         next_url = (
             "http://localhost:23119/api/users/0/items/ATTACH23/file"
-            "?tag=paper-source&limit=100&includeTrashed=0&start=100"
+            "?limit=100&includeTrashed=0&start=100"
         )
         return httpx2.Response(
             200,
@@ -1033,7 +1023,7 @@ def test_local_adapter_rejects_pagination_to_another_endpoint(monkeypatch):
     client = paper_source._LocalPaperClient()
     try:
         with pytest.raises(ValueError, match="unsafe pagination target"):
-            client.tagged_top_items("paper-source", "synthetic-server")
+            client.top_items("synthetic-server")
     finally:
         client.close()
 

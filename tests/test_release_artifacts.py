@@ -18,7 +18,7 @@ def distribution_metadata(*requirements: str) -> bytes:
     headers = [
         "Metadata-Version: 2.4",
         "Name: zotmd",
-        "Version: 0.5.0",
+        "Version: 0.6.0",
         "Requires-Python: >=3.13",
         "Description-Content-Type: text/markdown",
         *(f"Requires-Dist: {requirement}" for requirement in requirements),
@@ -83,7 +83,7 @@ def test_distribution_metadata_accepts_exact_runtime_dependency_bounds():
     _require_metadata(
         distribution_metadata("pyzotero<2,>=1.15.1", "httpx2<3,>=2.12.0"),
         "zotmd",
-        "0.5.0",
+        "0.6.0",
         "wheel metadata",
     )
 
@@ -104,6 +104,6 @@ def test_distribution_metadata_rejects_inexact_runtime_dependency_bounds(
         _require_metadata(
             distribution_metadata(*requirements),
             "zotmd",
-            "0.5.0",
+            "0.6.0",
             "wheel metadata",
         )

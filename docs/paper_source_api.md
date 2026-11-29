@@ -73,7 +73,7 @@ Fields:
 - `name`
 - Numeric `type`
 
-Missing type becomes manual type `0`. Automatic type `1` cannot select a paper.
+Missing type becomes manual type `0`. Tags are retained as metadata and do not filter paper discovery.
 
 ## `Identifier`
 

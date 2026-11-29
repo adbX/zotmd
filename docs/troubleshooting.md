@@ -35,12 +35,9 @@ Do not pass a path to another program unless `primary_pdf` is present and `finge
 
 ## An item has no citation key
 
-1. Install Better BibTeX.
-2. Refresh the item's citation key in Zotero.
-3. Wait for the Zotero Web API to update.
-4. Run `zotmd sync` again.
+Paper discovery returns the item with a blocking `missing-citation-key` diagnostic. Install Better BibTeX, refresh the item's citation key in Zotero, and call `iter_papers()` again.
 
-A missing key does not fail synchronization. A previously managed item remains active and unchanged until the key returns or Zotero reports the item deleted.
+The separate note synchronizer preserves an already managed item that loses its citation key. It remains active and unchanged until the key returns or Zotero reports the item deleted.
 
 ## Annotations are missing
 

@@ -57,20 +57,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           for python_version in 3.13 3.14; do
-            venv_dir="$RUNNER_TEMP/zotmd-wheel-$python_version"
-            uv venv --python "$python_version" "$venv_dir"
-            uv pip install \
-              --python "$venv_dir/bin/python" \
-              "$DIST_DIR/zotmd-$RELEASE_VERSION-py3-none-any.whl" \
-              pytest==9.1.1
-            "$venv_dir/bin/python" -c \
-              'import importlib.metadata as m, os, zotmd; assert m.version("zotmd") == zotmd.__version__ == os.environ["RELEASE_VERSION"]'
-            "$venv_dir/bin/zotmd" --help
-            env -u PYTHONPATH "$venv_dir/bin/pytest" -W error::ResourceWarning \
-              tests/test_core/test_sync_engine.py::test_full_sync_records_child_contract_and_each_attachment_identity \
-              tests/test_paper_models.py \
-              tests/test_paper_source.py \
-              tests/test_public_api.py
+            uv run --frozen python tools/check_release_wheel.py "$python_version" "$DIST_DIR" "$RELEASE_VERSION"
           done
       - name: Check publish inputs without uploading
         run: uv publish --dry-run --username dry-run --password dry-run "$RUNNER_TEMP/zotmd-dist"/*
