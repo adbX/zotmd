@@ -14,7 +14,7 @@ No Zotero Web API key. No internet connection.
 ## Add ZotMD to your project
 
 ```bash
-uv add 'zotmd>=0.6,<0.7'
+uv add 'zotmd>=0.6'
 ```
 
 `uv tool install zotmd` installs the CLI in an isolated environment. A Python project that imports ZotMD needs its own dependency.
@@ -39,7 +39,7 @@ for paper in iter_papers():
     print(paper.key, fingerprint.sha256)
 ```
 
-In 0.5, `iter_papers(tag=...)` selected papers by exact manual tag. In 0.6 that call raises `TypeError`. To keep the old selection, call `iter_papers()` and process only papers where `any(t.type == 0 and t.name == wanted_tag for t in paper.tags)`. Discovery validates the complete snapshot and closes the HTTP client before returning it.
+`iter_papers()` validates the complete snapshot and closes the HTTP client before returning it.
 
 `primary_pdf` is present only when the paper has one usable PDF and no blocking diagnostic. `fingerprint()` validates the file identity and reads its bytes.
 

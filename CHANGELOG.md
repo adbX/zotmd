@@ -10,7 +10,7 @@ This changelog records user-visible changes to ZotMD.
 
 ### Changed
 
-- Breaking change: `iter_papers()` no longer accepts `tag`. It returns every non-trashed top-level bibliographic item in the personal library. Standalone notes and attachments are excluded. Callers that need the old selection must filter the returned tags before processing papers.
+- `iter_papers()` now takes no arguments and returns every non-trashed top-level bibliographic item in the personal library. Standalone notes and attachments are excluded.
 - Paper discovery now retrieves all top-level items and all attachments through two paginated local API queries before associating attachments with their parents. Stable version and server-identity checks still cover the complete snapshot.
 
 ## 0.5.1 - 2026-09-16

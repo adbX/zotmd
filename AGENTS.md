@@ -22,6 +22,8 @@ The package supports Python 3.13 and 3.14. User documentation lives in `docs/` a
 
 ## Release Contracts
 
+Fix the current release directly. Change an API when that improves it; update its callers, tests, and examples together. Do not add compatibility shims, backports, or version-migration guides.
+
 - Configuration uses a closed TOML schema. `ZOTMD_API_KEY` overrides the stored key, and credential fields must never appear in object representations or logs.
 - `ZoteroClient` always constructs Pyzotero for a personal `user` library and the synchronization path calls only read APIs.
 - ZotMD 0.4 requires fresh schema-version-4 state. It does not migrate 0.3 state or accept the old `zotero.library_type` key.

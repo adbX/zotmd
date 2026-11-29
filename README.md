@@ -35,7 +35,7 @@ zotmd sync
 
 ## Discover papers with Python
 
-ZotMD 0.6 removes the `tag` argument from `iter_papers()`. It returns every non-trashed, top-level bibliographic item in the personal library, including untagged items. If your 0.5 code used a tag to limit downstream work, filter `paper.tags` before processing each paper.
+Call `zotmd.iter_papers()` with no arguments to read every non-trashed, top-level bibliographic item in the personal library. No tags are required.
 
 Discovery uses Zotero Desktop's read-only local API, not the synchronization credentials. A linked, missing, or ambiguous PDF produces a diagnostic; discovery never downloads attachments or changes Zotero.
 
